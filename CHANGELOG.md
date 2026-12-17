@@ -2,6 +2,19 @@
 
 ## [Unreleased] - ReleaseDate
 
+## [2.9.1] - 2026-12-18
+
+### Added
+
+- Added `--max-height` option to ignore blocks above a given height
+
+  This allows to render the area below the ceiling of the Nether, for example
+  with `--max-height 70`. Changing the value causes all tiles to be regenerated.
+- Added `--dimension` option to render the Nether, the End or custom dimensions
+
+  Accepts `overworld`, `nether`, `end` or any namespaced dimension ID. Both the
+  Minecraft 26.1+ save layout and the older `DIM-1`/`DIM1` layout are supported.
+
 ## [2.9.0] - 2026-11-06
 
 ### Added
@@ -238,7 +251,8 @@ intermediate data.
   Full support for custom biomes datapacks might be added in a future release.
 
 <!-- next-url -->
-[Unreleased]: https://github.com/neocturne/MinedMap/compare/v2.9.0...HEAD
+[Unreleased]: https://github.com/TopazDev/MinedMap/compare/v2.9.1...HEAD
+[2.9.1]: https://github.com/TopazDev/MinedMap/compare/v2.9.0...v2.9.1
 [2.9.0]: https://github.com/neocturne/MinedMap/compare/v2.8.0...v2.9.0
 [2.8.0]: https://github.com/neocturne/MinedMap/compare/v2.7.0...v2.8.0
 [2.7.0]: https://github.com/neocturne/MinedMap/compare/v2.6.0...v2.7.0

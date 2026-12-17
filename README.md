@@ -4,6 +4,8 @@
 * Put them on a webserver and view them in your browser!
 * Compatible with unmodified Minecraft Java Edition 1.8 up to 26.3 (no mod installation required!)
 * Illumination layer: the world at night
+* Render any dimension: Overworld, Nether, End or custom datapack dimensions
+* Height limit: look below the Nether ceiling or into caves
 * Fast: create a full map for a huge 3GB savegame in less than 5 minutes in single-threaded operation
 * Multi-threading support: pass `-j N` to the renderer to use `N` parallel threads for generation
 * Incremental updates: only recreate map tiles for regions that have changed
@@ -69,6 +71,39 @@ without increasing processing time.
 MinedMap always uses lossless compression for tile images, regardless of the
 image format.
 
+### Dimensions
+
+MinedMap renders the Overworld by default. Pass `--dimension` to render another
+dimension: `nether`, `end`, or the namespaced ID of any dimension, including
+custom dimensions added by datapacks (for example `--dimension mydatapack:mining`).
+Both the current save format (`dimensions/<namespace>/<name>`, Minecraft 26.1+)
+and the older layout (`region`, `DIM-1`, `DIM1`) are supported.
+
+Use a separate output directory for each dimension to keep several maps, for
+example:
+```shell
+minedmap ~/.minecraft/saves/World <overworld-viewer>/data
+minedmap --dimension nether --max-height 70 ~/.minecraft/saves/World <nether-viewer>/data
+```
+When rendering the Nether, the viewer initially centers on the Nether
+coordinates corresponding to the Overworld spawn point; for the End, it centers
+on the main island.
+
+### Height limit
+
+By default, the map shows the topmost block of each column. `--max-height <Y>`
+ignores all blocks above the given Y coordinate, so the map shows the first
+block at or below this height. This is mostly useful for the Nether, where the
+bedrock ceiling would otherwise hide everything: `--max-height 70` shows the
+terrain below the ceiling. Negative values are accepted as well
+(`--max-height -20`).
+
+Note that this is a simple cut: where the given height is inside solid
+terrain, the map shows the block at exactly this height.
+
+Changing `--dimension` or `--max-height` for an existing output directory
+causes all tiles to be regenerated on the next run.
+
 ### Signs
 
 ![Sign screenshot](https://raw.githubusercontent.com/neocturne/MinedMap/e5d9c813ba3118d04dc7e52e3dc6f48808a69120/docs/images/signs.png)
@@ -116,7 +151,7 @@ containing the viewer can be found on the GitHub release page.
 Building the generator from source requires a recent Rust toolchain (1.72.0
 or newer). The following command can be used to build the current development version:
 ```shell
-cargo install --git 'https://github.com/neocturne/MinedMap.git'
+cargo install --git 'https://github.com/TopazDev/MinedMap.git'
 ```
 
 If you are looking for the older C++ implementation of the MinedMap tile renderer,

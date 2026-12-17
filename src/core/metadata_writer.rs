@@ -153,6 +153,19 @@ impl<'a> MetadataWriter<'a> {
 		Spawn { x, z }
 	}
 
+	/// Converts the overworld spawn point into the initial view position for
+	/// the rendered dimension
+	fn dimension_spawn(&self, spawn: Spawn) -> Spawn {
+		match self.config.layer_settings.dimension.as_str() {
+			THE_NETHER => Spawn {
+				x: spawn.x.div_euclid(8),
+				z: spawn.z.div_euclid(8),
+			},
+			THE_END => Spawn { x: 0, z: 0 },
+			_ => spawn,
+		}
+	}
+
 	/// Checks whether a [SignText] matches the configured filter
 	fn sign_text_filter(&self, text: &SignText) -> bool {
 		let s = text.to_string();
@@ -221,7 +234,7 @@ impl<'a> MetadataWriter<'a> {
 
 		let mut metadata = Metadata {
 			mipmaps: Vec::new(),
-			spawn: Self::spawn(&level_dat),
+			spawn: self.dimension_spawn(Self::spawn(&level_dat)),
 			features,
 			tile_extension: self.config.tile_extension(),
 		};

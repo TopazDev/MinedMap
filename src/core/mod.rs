@@ -100,6 +100,25 @@ pub struct Args {
 	/// are applied to each line of sign texts separately.
 	#[arg(long)]
 	pub sign_transform: Vec<String>,
+	/// Maximum block height (Y coordinate) to render
+	///
+	/// Blocks above this height are ignored, so the map shows the topmost
+	/// block at or below the given height. This allows to look below the
+	/// ceiling of the Nether, e.g. with --max-height 70.
+	///
+	/// Changing this value causes all tiles to be regenerated.
+	#[arg(long, allow_negative_numbers = true)]
+	pub max_height: Option<i32>,
+	/// Dimension to render
+	///
+	/// Accepts "overworld", "nether" or "end", or the namespaced ID of any
+	/// dimension, e.g. "minecraft:the_nether" or a custom dimension added
+	/// by a datapack.
+	///
+	/// Changing this value causes all tiles to be regenerated. Use a separate
+	/// output directory for each dimension to keep several maps.
+	#[arg(long, default_value = "overworld")]
+	pub dimension: String,
 	/// Minecraft save directory
 	pub input_dir: PathBuf,
 	/// MinedMap data directory

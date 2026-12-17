@@ -130,6 +130,93 @@ pub enum TileKind {
 	Lightmap,
 }
 
+/// Namespaced ID of the overworld dimension
+pub const OVERWORLD: &str = "minecraft:overworld";
+/// Namespaced ID of the Nether dimension
+pub const THE_NETHER: &str = "minecraft:the_nether";
+/// Namespaced ID of the End dimension
+pub const THE_END: &str = "minecraft:the_end";
+
+/// Settings affecting the generation of processed region data, lightmaps
+/// and entity data
+///
+/// The settings of the last run are stored in the output directory; all
+/// regions are reprocessed when they change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LayerSettings {
+	/// Namespaced ID of the rendered dimension
+	pub dimension: String,
+	/// Maximum block height to consider for the top layer
+	pub max_height: Option<i32>,
+}
+
+impl Default for LayerSettings {
+	fn default() -> Self {
+		LayerSettings {
+			dimension: OVERWORLD.to_string(),
+			max_height: None,
+		}
+	}
+}
+
+/// Converts the `--dimension` argument into a namespaced dimension ID
+fn dimension_id(dimension: &str) -> Result<String> {
+	let id = match dimension {
+		"overworld" => OVERWORLD.to_string(),
+		"nether" | "the_nether" => THE_NETHER.to_string(),
+		"end" | "the_end" => THE_END.to_string(),
+		_ if dimension.contains(':') => dimension.to_string(),
+		_ => format!("minecraft:{dimension}"),
+	};
+
+	let valid = id.split_once(':').is_some_and(|(namespace, path)| {
+		!namespace.is_empty()
+			&& !path.is_empty()
+			&& !path.split('/').any(|part| part.is_empty() || part == "..")
+			&& id
+				.chars()
+				.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "_-.:/".contains(c))
+	});
+	if !valid {
+		anyhow::bail!("Invalid dimension '{dimension}'");
+	}
+
+	Ok(id)
+}
+
+/// Determines the region directory of a dimension
+///
+/// Minecraft 26.1+ stores all dimensions in `dimensions/<namespace>/<path>`;
+/// older versions use `region`, `DIM-1/region` and `DIM1/region` for the
+/// vanilla dimensions.
+fn dimension_region_dir(input_dir: &Path, dimension: &str) -> PathBuf {
+	let (namespace, path) = dimension
+		.split_once(':')
+		.expect("dimension ID must be namespaced");
+
+	let mut region_dir = input_dir.join("dimensions").join(namespace);
+	region_dir.extend(path.split('/'));
+	region_dir.push("region");
+
+	if region_processor::has_regions(&region_dir) {
+		return region_dir;
+	}
+
+	let legacy = match dimension {
+		OVERWORLD => "region",
+		THE_NETHER => "DIM-1/region",
+		THE_END => "DIM1/region",
+		_ => return region_dir,
+	};
+	let legacy_dir = input_dir.join(legacy);
+	if region_processor::has_regions(&legacy_dir) {
+		return legacy_dir;
+	}
+
+	region_dir
+}
+
 /// Common configuration based on command line arguments
 #[derive(Debug)]
 pub struct Config {
@@ -157,21 +244,17 @@ pub struct Config {
 	pub sign_patterns: RegexSet,
 	/// Sign text transformation pattern
 	pub sign_transforms: Vec<(Regex, String)>,
+	/// Settings affecting the generation of processed region data
+	pub layer_settings: LayerSettings,
+	/// Path of the file storing the [LayerSettings] of the last run
+	pub layer_settings_path: PathBuf,
 }
 
 impl Config {
 	/// Crates a new [Config] from [command line arguments](super::Args)
 	pub fn new(args: &super::Args) -> Result<Self> {
-		let mut region_dir: PathBuf = [
-			&args.input_dir,
-			Path::new("dimensions/minecraft/overworld/region"),
-		]
-		.iter()
-		.collect();
-
-		if !region_processor::has_regions(&region_dir) {
-			region_dir = [&args.input_dir, Path::new("region")].iter().collect();
-		}
+		let dimension = dimension_id(&args.dimension)?;
+		let region_dir = dimension_region_dir(&args.input_dir, &dimension);
 
 		let level_dat_path = [&args.input_dir, Path::new("level.dat")].iter().collect();
 		let level_dat_old_path = [&args.input_dir, Path::new("level.dat_old")]
@@ -180,6 +263,9 @@ impl Config {
 		let processed_dir: PathBuf = [&args.output_dir, Path::new("processed")].iter().collect();
 		let entities_dir: PathBuf = [&processed_dir, Path::new("entities")].iter().collect();
 		let entities_path_final = [&entities_dir, Path::new("entities.bin")].iter().collect();
+		let layer_settings_path = [&processed_dir, Path::new("layer_settings.json")]
+			.iter()
+			.collect();
 		let viewer_info_path = [&args.output_dir, Path::new("info.json")].iter().collect();
 		let viewer_entities_path = [&args.output_dir, Path::new("entities.json")]
 			.iter()
@@ -202,6 +288,11 @@ impl Config {
 			image_format: args.image_format,
 			sign_patterns,
 			sign_transforms,
+			layer_settings: LayerSettings {
+				dimension,
+				max_height: args.max_height,
+			},
+			layer_settings_path,
 		})
 	}
 
@@ -320,4 +411,26 @@ where
 		coords.x.0 as i64 * BLOCKS_PER_CHUNK as i64,
 		coords.z.0 as i64 * BLOCKS_PER_CHUNK as i64,
 	);
+}
+
+#[cfg(test)]
+mod test {
+	use super::*;
+
+	#[test]
+	fn test_dimension_id() {
+		assert_eq!(dimension_id("overworld").unwrap(), OVERWORLD);
+		assert_eq!(dimension_id("nether").unwrap(), THE_NETHER);
+		assert_eq!(dimension_id("the_nether").unwrap(), THE_NETHER);
+		assert_eq!(dimension_id("end").unwrap(), THE_END);
+		assert_eq!(dimension_id("minecraft:the_end").unwrap(), THE_END);
+		assert_eq!(dimension_id("foo:bar/baz").unwrap(), "foo:bar/baz");
+		assert_eq!(dimension_id("custom").unwrap(), "minecraft:custom");
+
+		assert!(dimension_id("Nether").is_err());
+		assert!(dimension_id(":nether").is_err());
+		assert!(dimension_id("foo:").is_err());
+		assert!(dimension_id("foo:../bar").is_err());
+		assert!(dimension_id("foo:bar//baz").is_err());
+	}
 }

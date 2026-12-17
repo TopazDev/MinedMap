@@ -2,6 +2,7 @@
 
 use std::{
 	ffi::OsStr,
+	io::Write,
 	path::{Path, PathBuf},
 	sync::mpsc,
 	time::SystemTime,
@@ -146,6 +147,8 @@ struct SingleRegionProcessor<'a> {
 	entities_needed: bool,
 	/// Format of generated map tiles
 	image_format: image::ImageFormat,
+	/// Maximum block height to consider for the top layer
+	max_height: Option<i32>,
 }
 
 impl<'a> SingleRegionProcessor<'a> {
@@ -163,9 +166,9 @@ impl<'a> SingleRegionProcessor<'a> {
 		let entities_path = processor.config.entities_path(0, coords);
 		let entities_timestamp = fs::read_timestamp(&entities_path, ENTITIES_FILE_META_VERSION);
 
-		let output_needed = Some(input_timestamp) > output_timestamp;
-		let lightmap_needed = Some(input_timestamp) > lightmap_timestamp;
-		let entities_needed = Some(input_timestamp) > entities_timestamp;
+		let output_needed = processor.force_layer || Some(input_timestamp) > output_timestamp;
+		let lightmap_needed = processor.force_layer || Some(input_timestamp) > lightmap_timestamp;
+		let entities_needed = processor.force_layer || Some(input_timestamp) > entities_timestamp;
 
 		Ok(SingleRegionProcessor {
 			block_types: &processor.block_types,
@@ -183,6 +186,7 @@ impl<'a> SingleRegionProcessor<'a> {
 			lightmap_needed,
 			entities_needed,
 			image_format: processor.config.tile_image_format(),
+			max_height: processor.config.layer_settings.max_height,
 		})
 	}
 
@@ -277,7 +281,7 @@ impl<'a> SingleRegionProcessor<'a> {
 				biomes,
 				block_light,
 				depths,
-			}) = world::layer::top_layer(&mut data.biome_list, &chunk)
+			}) = world::layer::top_layer(&mut data.biome_list, &chunk, self.max_height)
 				.with_context(|| format!("Failed to process chunk {chunk_coords:?}"))?
 		{
 			if self.output_needed {
@@ -375,6 +379,9 @@ pub struct RegionProcessor<'a> {
 	biome_types: resource::BiomeTypes,
 	/// Common MinedMap configuration from command line
 	config: &'a Config,
+	/// True if all processed regions and lightmaps must be regenerated
+	/// because the [LayerSettings] have changed
+	force_layer: bool,
 }
 
 impl<'a> RegionProcessor<'a> {
@@ -384,7 +391,20 @@ impl<'a> RegionProcessor<'a> {
 			block_types: resource::BlockTypes::default(),
 			biome_types: resource::BiomeTypes::default(),
 			config,
+			force_layer: false,
 		}
+	}
+
+	/// Checks whether the [LayerSettings] differ from the ones used for the
+	/// previously generated data
+	fn layer_settings_changed(&self) -> bool {
+		let Ok(file) = std::fs::File::open(&self.config.layer_settings_path) else {
+			// No settings stored: data was generated with default settings
+			return self.config.layer_settings != LayerSettings::default();
+		};
+		let stored: Option<LayerSettings> =
+			serde_json::from_reader(std::io::BufReader::new(file)).ok();
+		stored.as_ref() != Some(&self.config.layer_settings)
 	}
 
 	/// Generates a list of all regions of the input Minecraft save data
@@ -400,10 +420,21 @@ impl<'a> RegionProcessor<'a> {
 	/// Iterates over all region files of a Minecraft save directory
 	///
 	/// Returns a list of the coordinates of all processed regions
-	pub fn run(self) -> Result<Vec<TileCoords>> {
+	pub fn run(mut self) -> Result<Vec<TileCoords>> {
 		use RegionProcessorStatus as Status;
 
 		fs::create_dir_all(&self.config.processed_dir)?;
+
+		self.force_layer = self.layer_settings_changed();
+		if self.force_layer {
+			info!("Layer settings changed, regenerating all regions");
+			// Invalidate stored settings until all regions have been regenerated,
+			// so an interrupted run is resumed with forced regeneration
+			fs::create(&self.config.layer_settings_path, |file| {
+				file.write_all(b"null")?;
+				Ok(())
+			})?;
+		}
 		fs::create_dir_all(&self.config.tile_dir(TileKind::Lightmap, 0))?;
 		fs::create_dir_all(&self.config.entities_dir(0))?;
 
@@ -425,6 +456,13 @@ impl<'a> RegionProcessor<'a> {
 
 			anyhow::Ok(())
 		})?;
+
+		if self.force_layer || !self.config.layer_settings_path.exists() {
+			fs::create(&self.config.layer_settings_path, |file| {
+				serde_json::to_writer(file, &self.config.layer_settings)?;
+				Ok(())
+			})?;
+		}
 
 		drop(region_send);
 		let mut regions: Vec<_> = region_recv.into_iter().collect();

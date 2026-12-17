@@ -154,7 +154,13 @@ impl LayerData {
 /// map. For water blocks, the height of the first non-water block
 /// is additionally filled in as the water depth (the block height is
 /// used as depth otherwise).
-pub fn top_layer(biome_list: &mut IndexSet<Biome>, chunk: &Chunk) -> Result<Option<LayerData>> {
+///
+/// If `max_height` is given, blocks above this height are ignored.
+pub fn top_layer(
+	biome_list: &mut IndexSet<Biome>,
+	chunk: &Chunk,
+	max_height: Option<i32>,
+) -> Result<Option<LayerData>> {
 	use BLOCKS_PER_CHUNK as N;
 
 	if chunk.is_empty() {
@@ -164,8 +170,14 @@ pub fn top_layer(biome_list: &mut IndexSet<Biome>, chunk: &Chunk) -> Result<Opti
 	let mut done = 0;
 	let mut ret = LayerData::default();
 
-	for section in chunk.sections().rev() {
+	'outer: for section in chunk.sections().rev() {
 		for y in BlockY::iter().rev() {
+			if let Some(max_height) = max_height
+				&& BlockHeight::new(section.y, y)?.0 > max_height
+			{
+				continue;
+			}
+
 			for z in BlockZ::iter() {
 				for x in BlockX::iter() {
 					let xz = LayerBlockCoords { x, z };
@@ -183,7 +195,7 @@ pub fn top_layer(biome_list: &mut IndexSet<Biome>, chunk: &Chunk) -> Result<Opti
 					assert!(entry.done());
 					done += 1;
 					if done == N * N {
-						break;
+						break 'outer;
 					}
 				}
 			}
