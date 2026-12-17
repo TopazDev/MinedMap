@@ -274,3 +274,51 @@ pub struct LevelDat {
 	/// The `Data` field
 	pub data: LevelDatData,
 }
+
+#[cfg(test)]
+mod test {
+	use super::*;
+
+	fn palette_names(value: fastnbt::Value) -> Vec<String> {
+		let bytes = fastnbt::to_bytes(&value).unwrap();
+		let block_states: BlockStatesV1_18 = fastnbt::from_bytes(&bytes).unwrap();
+		block_states
+			.palette
+			.iter()
+			.map(|entry| entry.as_ref().to_string())
+			.collect()
+	}
+
+	#[test]
+	fn test_block_state_palette() {
+		// Pre-26.3 format
+		assert_eq!(
+			palette_names(fastnbt::nbt!({
+				"palette": [
+					{ "Name": "minecraft:stone" },
+					{ "Name": "minecraft:oak_log", "Properties": { "axis": "y" } },
+				],
+			})),
+			["minecraft:stone", "minecraft:oak_log"],
+		);
+
+		// 26.3+ format, block states without properties only
+		assert_eq!(
+			palette_names(fastnbt::nbt!({
+				"palette": ["minecraft:stone", "minecraft:dirt"],
+			})),
+			["minecraft:stone", "minecraft:dirt"],
+		);
+
+		// 26.3+ format, mixed list
+		assert_eq!(
+			palette_names(fastnbt::nbt!({
+				"palette": [
+					{ "": "minecraft:stone" },
+					{ "id": "minecraft:oak_log", "properties": { "axis": "y" } },
+				],
+			})),
+			["minecraft:stone", "minecraft:oak_log"],
+		);
+	}
+}
