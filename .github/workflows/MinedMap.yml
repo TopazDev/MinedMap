@@ -152,6 +152,9 @@ jobs:
 
   build-container:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     needs:
       - test
     steps:
@@ -170,7 +173,7 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: |
-            ghcr.io/neocturne/minedmap/minedmap
+            ghcr.io/topazdev/minedmap/minedmap
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=branch
@@ -201,6 +204,9 @@ jobs:
 
   viewer-container:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     needs:
       - test
     steps:
@@ -209,7 +215,7 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: |
-            ghcr.io/neocturne/minedmap/viewer
+            ghcr.io/topazdev/minedmap/viewer
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=ref,event=branch
